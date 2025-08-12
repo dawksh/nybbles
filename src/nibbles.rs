@@ -965,6 +965,116 @@ impl Nibbles {
             panic_invalid_index(len, i);
         }
     }
+
+    /// Returns an iterator over the nibbles.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use nybbles::Nibbles;
+    ///
+    /// let nibbles = Nibbles::from_nibbles(&[0x0A, 0x0B, 0x0C, 0x0D]);
+    /// let collected: Vec<u8> = nibbles.iter().collect();
+    /// assert_eq!(collected, vec![0x0A, 0x0B, 0x0C, 0x0D]);
+    /// ```
+    #[inline]
+    pub fn iter(&self) -> NibblesIter<'_> {
+        NibblesIter::new(self)
+    }
+}
+
+/// Iterator over nibbles in a [`Nibbles`] instance.
+///
+/// This iterator yields each nibble in the sequence from index 0 to `len() - 1`.
+///
+/// # Examples
+///
+/// ```
+/// use nybbles::Nibbles;
+///
+/// let nibbles = Nibbles::from_nibbles(&[0x0A, 0x0B, 0x0C, 0x0D]);
+/// let mut iter = nibbles.iter();
+///
+/// assert_eq!(iter.next(), Some(0x0A));
+/// assert_eq!(iter.next(), Some(0x0B));
+/// assert_eq!(iter.next(), Some(0x0C));
+/// assert_eq!(iter.next(), Some(0x0D));
+/// assert_eq!(iter.next(), None);
+/// ```
+#[derive(Debug, Clone)]
+pub struct NibblesIter<'a> {
+    front: usize,
+    back: usize,
+    nibbles: &'a Nibbles,
+}
+
+impl<'a> NibblesIter<'a> {
+    /// Creates a new iterator over the nibbles.
+    #[inline]
+    pub fn new(nibbles: &'a Nibbles) -> Self {
+        Self { front: 0, back: nibbles.len(), nibbles }
+    }
+}
+
+impl<'a> Iterator for NibblesIter<'a> {
+    type Item = u8;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.front < self.back {
+            let item = self.nibbles.get_unchecked(self.front);
+            self.front += 1;
+            Some(item)
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let remaining = self.back.saturating_sub(self.front);
+        (remaining, Some(remaining))
+    }
+
+    #[inline]
+    fn count(self) -> usize {
+        self.back.saturating_sub(self.front)
+    }
+
+    #[inline]
+    fn nth(&mut self, n: usize) -> Option<Self::Item> {
+        let new_front = self.front.saturating_add(n);
+        if new_front < self.back {
+            self.front = new_front + 1;
+            Some(self.nibbles.get_unchecked(new_front))
+        } else {
+            self.front = self.back;
+            None
+        }
+    }
+
+    #[inline]
+    fn last(self) -> Option<Self::Item> {
+        if self.front < self.back {
+            Some(self.nibbles.get_unchecked(self.back - 1))
+        } else {
+            None
+        }
+    }
+}
+
+impl<'a> ExactSizeIterator for NibblesIter<'a> {}
+
+impl<'a> DoubleEndedIterator for NibblesIter<'a> {
+    #[inline]
+    fn next_back(&mut self) -> Option<Self::Item> {
+        if self.front < self.back {
+            self.back -= 1;
+            Some(self.nibbles.get_unchecked(self.back))
+        } else {
+            None
+        }
+    }
 }
 
 /// Packs the nibbles into the given slice without checking its length.
@@ -1685,5 +1795,82 @@ mod tests {
                 prop_assert_eq!(&packed[..], input);
             }
         }
+    }
+
+    #[test]
+    fn test_nibbles_iter() {
+        // Test empty nibbles
+        let empty = Nibbles::default();
+        let mut iter = empty.iter();
+        assert_eq!(iter.next(), None);
+        assert_eq!(iter.size_hint(), (0, Some(0)));
+
+        // Test single nibble
+        let single = Nibbles::from_nibbles(&[0x0A]);
+        let mut iter = single.iter();
+        assert_eq!(iter.next(), Some(0x0A));
+        assert_eq!(iter.next(), None);
+        assert_eq!(iter.size_hint(), (0, Some(0)));
+
+        // Test multiple nibbles
+        let nibbles = Nibbles::from_nibbles(&[0x0A, 0x0B, 0x0C, 0x0D]);
+        let mut iter = nibbles.iter();
+        assert_eq!(iter.size_hint(), (4, Some(4)));
+        assert_eq!(iter.next(), Some(0x0A));
+        assert_eq!(iter.size_hint(), (3, Some(3)));
+        assert_eq!(iter.next(), Some(0x0B));
+        assert_eq!(iter.next(), Some(0x0C));
+        assert_eq!(iter.next(), Some(0x0D));
+        assert_eq!(iter.next(), None);
+
+        // Test collect
+        let nibbles = Nibbles::from_nibbles(&[0x0A, 0x0B, 0x0C, 0x0D]);
+        let collected: Vec<u8> = nibbles.iter().collect();
+        assert_eq!(collected, vec![0x0A, 0x0B, 0x0C, 0x0D]);
+
+        // Test count
+        let nibbles = Nibbles::from_nibbles(&[0x0A, 0x0B, 0x0C, 0x0D]);
+        assert_eq!(nibbles.iter().count(), 4);
+
+        // Test nth
+        let nibbles = Nibbles::from_nibbles(&[0x0A, 0x0B, 0x0C, 0x0D]);
+        let mut iter = nibbles.iter();
+        assert_eq!(iter.nth(1), Some(0x0B));
+        assert_eq!(iter.next(), Some(0x0C));
+
+        // Test last
+        let nibbles = Nibbles::from_nibbles(&[0x0A, 0x0B, 0x0C, 0x0D]);
+        assert_eq!(nibbles.iter().last(), Some(0x0D));
+
+        // Test double ended iterator
+        let nibbles = Nibbles::from_nibbles(&[0x0A, 0x0B, 0x0C, 0x0D]);
+        let mut iter = nibbles.iter();
+        assert_eq!(iter.next_back(), Some(0x0D));
+        assert_eq!(iter.next(), Some(0x0A));
+        assert_eq!(iter.next(), Some(0x0B));
+        assert_eq!(iter.next(), Some(0x0C));
+        assert_eq!(iter.next(), None);
+        assert_eq!(iter.next_back(), None);
+    }
+
+    #[test]
+    fn test_nibbles_iter_clone() {
+        let nibbles = Nibbles::from_nibbles(&[0x0A, 0x0B, 0x0C, 0x0D]);
+        let mut iter1 = nibbles.iter();
+        let mut iter2 = iter1.clone();
+
+        assert_eq!(iter1.next(), Some(0x0A));
+        assert_eq!(iter2.next(), Some(0x0A));
+
+        assert_eq!(iter1.next(), Some(0x0B));
+        assert_eq!(iter2.next(), Some(0x0B));
+    }
+
+    #[test]
+    fn test_nibbles_iter_debug() {
+        let nibbles = Nibbles::from_nibbles(&[0x0A, 0x0B, 0x0C, 0x0D]);
+        let iter = nibbles.iter();
+        let debug_str = format!("{:?}", iter);
+        assert!(debug_str.contains("NibblesIter"));
     }
 }
